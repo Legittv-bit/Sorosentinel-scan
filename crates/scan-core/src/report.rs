@@ -33,6 +33,10 @@ pub struct Indicator {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ClaimedMeta {
     pub spec_present: bool,
+    /// The SDK version the module claims to be built with (`rssdkver`). Omitted
+    /// when the metadata is absent, over a cap, or unreadable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sdk_version: Option<String>,
     /// The protocol version the module claims to target. Omitted when the
     /// module made no readable claim, which is not the same as claiming zero.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -134,6 +138,7 @@ pub fn scan_with_limits(
     let module = parse_with_limits(bytes, limits)?;
     let wasm_sha256 = hex(&Sha256::digest(bytes));
     let claim = crate::meta::claim(&module.env_meta_bodies);
+    let meta = crate::meta::contract_meta(&module.meta_bodies);
     let functions = crate::spec::signatures(&module.spec_bodies);
     let token_like = functions.as_deref().is_some_and(crate::spec::is_token_like);
     let sep41 = functions.as_deref().and_then(crate::spec::sep41_claim);
@@ -147,6 +152,7 @@ pub fn scan_with_limits(
     Ok(ScanReport {
         claimed_meta: ClaimedMeta {
             spec_present: module.has_custom_section(SPEC_SECTION),
+            sdk_version: meta.and_then(|m| m.sdk_version),
             protocol_version: claim.map(|c| c.protocol),
         },
         wasm_sha256,
