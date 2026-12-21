@@ -4,6 +4,10 @@ All notable changes to this repository. Versions follow [Semantic Versioning](ht
 
 ## [Unreleased]
 
+- `test(scan-core)`: add `test_multiple_conflicting_envmeta_sections` covering
+  conflicting `contractenvmetav0` sections in either order and with a third
+  repeated section; the claim stays deterministic and reports no protocol.
+
 - Code of conduct and changelog.
 - README and CONTRIBUTING: removed dead community links.
 - `feat(scan)`: composite GitHub Action in `action/`. It downloads the named
