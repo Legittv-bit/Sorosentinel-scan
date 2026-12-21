@@ -193,14 +193,18 @@ impl Reader<'_> {
             return None;
         }
         // Claims reach only indicator facts, so non-UTF-8 is unreadable, not
-        // something to lossily repair.
-        String::from_utf8(bytes).ok()
+        // something to lossily repair. Control and bidi characters are stripped
+        // from every spec string (docs and symbols alike) before it is kept.
+        let mut s = String::from_utf8(bytes).ok()?;
+        crate::report::sanitize_untrusted(&mut s);
+        Some(s)
     }
 
-    /// A claimed name. These reach indicator facts, so anything outside an
-    /// ASCII identifier makes the claim unreadable rather than carrying
-    /// control, bidi or non-ASCII characters towards a user (AGENTS.md §5).
-    /// Real Soroban function and type names are Rust identifiers.
+    /// A claimed name. Control and bidi characters were already stripped by
+    /// `string`; anything left outside an ASCII identifier still makes the
+    /// claim unreadable rather than carrying confusable non-ASCII characters
+    /// towards a user (AGENTS.md §5). Real Soroban function and type names are
+    /// Rust identifiers.
     fn ident(&mut self, max: usize) -> Option<String> {
         let s = self.string(max)?;
         if s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {

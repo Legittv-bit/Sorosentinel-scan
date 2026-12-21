@@ -4,6 +4,11 @@ All notable changes to this repository. Versions follow [Semantic Versioning](ht
 
 ## [Unreleased]
 
+- `fix(scan-core)`: strip control characters and bidi/invisible formatting marks
+  from untrusted `contractspecv0` doc and symbol strings before parsing or
+  emitting them, with a report-level sanitization pass on indicator facts.
+  `RULESET_VERSION` is `2026.12.4`.
+
 - Code of conduct and changelog.
 - README and CONTRIBUTING: removed dead community links.
 - `feat(scan)`: composite GitHub Action in `action/`. It downloads the named
