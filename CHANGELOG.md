@@ -4,6 +4,11 @@ All notable changes to this repository. Versions follow [Semantic Versioning](ht
 
 ## [Unreleased]
 
+- `fix(scan-core)`: parse `contractmetav0` key-value metadata with bounded section,
+  byte, and entry caps, and surface a readable `rssdkver` value as
+  `claimed_meta.sdk_version`. Malformed, oversized, flooded, or contradictory
+  metadata is reported as no claim. `RULESET_VERSION` is `2026.12.4`.
+
 - Code of conduct and changelog.
 - README and CONTRIBUTING: removed dead community links.
 - `feat(scan)`: composite GitHub Action in `action/`. It downloads the named
