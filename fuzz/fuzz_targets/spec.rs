@@ -24,8 +24,12 @@ fuzz_target!(|data: &[u8]| {
     // The reader is total: any body at all either yields signatures or none.
     let signatures = spec::signatures(&[data.to_vec()]);
 
-    // Claims made twice cancel out, whatever they say.
-    assert!(spec::signatures(&[data.to_vec(), data.to_vec()]).is_none());
+    // Sections merge in module order: the same body twice is either refused (an
+    // unreadable body, or a combined cap) or exactly the claims repeated.
+    if let Some(merged) = spec::signatures(&[data.to_vec(), data.to_vec()]) {
+        let once = signatures.as_ref().expect("merged an unreadable body");
+        assert_eq!(merged, [once.as_slice(), once.as_slice()].concat());
+    }
 
     if let Some(functions) = &signatures {
         for f in functions {
