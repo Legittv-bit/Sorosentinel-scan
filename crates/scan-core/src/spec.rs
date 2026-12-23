@@ -375,26 +375,37 @@ impl Reader<'_> {
 }
 
 /// Strips characters that must never reach a user from untrusted spec text:
-/// C0/C1 controls and the bidirectional, zero-width and invisible formatting
-/// characters that can reorder or hide displayed text (AGENTS.md §5).
+/// C0/C1 controls and the bidirectional and invisible formatting characters
+/// that can reorder or hide displayed text (AGENTS.md §5).
 pub fn sanitize(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control() && !is_bidi_or_invisible(*c))
         .collect()
 }
 
-/// Directional embeddings, overrides and isolates, zero-width joiners, the
-/// word joiner, invisible operators, line/paragraph separators and the byte
-/// order mark.
+/// Directional embeddings, overrides and isolates; zero-width joiners; the
+/// word joiner and invisible operators; line/paragraph separators; and the
+/// remaining invisible formatting characters (soft hyphen, grapheme joiner,
+/// fillers, variation selectors, interlinear annotations and tag characters).
 fn is_bidi_or_invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{061C}'
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
             | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
             | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}'
     )
 }
 
