@@ -13,6 +13,10 @@ All notable changes to this repository. Versions follow [Semantic Versioning](ht
   order instead of cancelling on more than one, with the shared byte, section,
   entry, and string caps still applied across the combined sections.
   `RULESET_VERSION` is `2026.12.4`.
+- `fix(scan-core)`: parse `contractmetav0` key-value metadata with bounded section,
+  byte, and entry caps, and surface a readable `rssdkver` value as
+  `claimed_meta.sdk_version`. Malformed, oversized, flooded, or contradictory
+  metadata is reported as no claim. `RULESET_VERSION` is `2026.12.4`.
 
 - Code of conduct and changelog.
 - README and CONTRIBUTING: removed dead community links.
