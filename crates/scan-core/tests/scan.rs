@@ -803,7 +803,18 @@ fn test_not_checked_always_non_empty() {
             "{label}: missing source-code disclosure: {:?}",
             report.not_checked
         );
-        assert_eq!(report.not_checked, NOT_CHECKED.to_vec(), "{label}");
+        let parsed = parse(&bytes).unwrap();
+        let expected = expected_not_checked(
+            !parsed
+                .custom_sections
+                .iter()
+                .any(|s| *s == "contractspecv0"),
+            !parsed
+                .custom_sections
+                .iter()
+                .any(|s| *s == "contractenvmetav0"),
+        );
+        assert_eq!(report.not_checked, expected, "{label}");
 
         let json = serde_json::to_value(&report).unwrap();
         let disclosed = json["not_checked"]
@@ -3333,7 +3344,7 @@ fn test_hidden_wasm_exports_absent_from_spec() {
     assert_eq!(i.facts["wasm_only_names_hex"], "5f70726976617465,6d696e74");
     assert_eq!(i.facts["spec_only_function_count"], "0");
     assert_eq!(scan(&bytes, &known).unwrap(), r);
-    assert_eq!(r.not_checked, NOT_CHECKED);
+    assert_eq!(r.not_checked, expected_not_checked(false, true));
     for customs in [
         vec![],
         vec![("contractspecv0", &b""[..])],
@@ -3394,4 +3405,67 @@ fn export_mismatch_names_are_bounded_encoded_and_order_independent() {
         assert!(!value.contains('<'));
     }
     assert_eq!(i.facts["wasm_only_names_hex"].split(',').count(), 3);
+}
+#[test]
+fn test_multiple_conflicting_envmeta_sections() {
+    let old = env_meta(0, 19, 3);
+    let current = env_meta(0, 29, 0);
+    let orders = [
+        [(ENVMETA, old.as_slice()), (ENVMETA, current.as_slice())],
+        [(ENVMETA, current.as_slice()), (ENVMETA, old.as_slice())],
+    ];
+    let mut claimed = Vec::new();
+    for customs in orders {
+        let mut sections = vec![SPEC];
+        sections.extend_from_slice(&customs);
+        let bytes = module(&[], &["f"], &sections);
+        let parsed = parse(&bytes).unwrap();
+        assert_eq!(parsed.env_meta_bodies.len(), 2);
+        assert_eq!(scan_core::meta::claim(&parsed.env_meta_bodies), None);
+
+        let report = scan(&bytes, &KnownBadHashes::default()).unwrap();
+        assert!(report.claimed_meta.spec_present);
+        assert_eq!(report.claimed_meta.protocol_version, None);
+        assert!(
+            report.indicators.is_empty(),
+            "conflict must not trust either version: {:?}",
+            report.indicators
+        );
+        assert_eq!(report.not_checked, NOT_CHECKED.to_vec());
+        let json = serde_json::to_string(&report).unwrap();
+        assert!(!json.contains("protocol_version"), "{json}");
+        claimed.push(report.claimed_meta);
+    }
+    assert_eq!(
+        claimed[0], claimed[1],
+        "section order must not change output"
+    );
+
+    // Controls: one legible section is still reported, and an old one still
+    // raises the informational S-OLD-SDK indicator.
+    let old_report = claim_of(&[(ENVMETA, old.as_slice())]);
+    assert_eq!(old_report.claimed_meta.protocol_version, Some(19));
+    assert!(old_report.indicators.iter().any(|i| i.code == "S-OLD-SDK"));
+    let current_report = claim_of(&[(ENVMETA, current.as_slice())]);
+    assert_eq!(current_report.claimed_meta.protocol_version, Some(29));
+    assert!(current_report.indicators.is_empty());
+
+    // A third section, even repeating a version, still cancels the claim.
+    let bytes = module(
+        &[],
+        &["f"],
+        &[
+            (ENVMETA, old.as_slice()),
+            (ENVMETA, current.as_slice()),
+            (ENVMETA, current.as_slice()),
+            SPEC,
+        ],
+    );
+    let parsed = parse(&bytes).unwrap();
+    assert_eq!(parsed.env_meta_bodies.len(), 3);
+    assert!(scan_core::meta::claim(&parsed.env_meta_bodies).is_none());
+    let report = scan(&bytes, &KnownBadHashes::default()).unwrap();
+    assert_eq!(report.claimed_meta.protocol_version, None);
+    assert!(report.indicators.is_empty());
+    assert_eq!(report.not_checked, NOT_CHECKED.to_vec());
 }

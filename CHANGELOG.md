@@ -4,11 +4,18 @@ All notable changes to this repository. Versions follow [Semantic Versioning](ht
 
 ## [Unreleased]
 
+<<<<<<< HEAD
 - `feat(scan-cli)`: `--fail-on-indicator` for strict CI gating. The report is
   printed as before, and the exit status is 3 when it lists at least one
   indicator (0 when it lists none); errors still exit 1 and usage errors 2.
   Without the flag the exit status is unchanged. `--help` (or `-h`) alone now
   prints the usage, the flags and the exit statuses on stdout and exits 0.
+=======
+- `test(scan-core)`: add `test_multiple_conflicting_envmeta_sections` covering
+  conflicting `contractenvmetav0` sections in either order and with a third
+  repeated section; the claim stays deterministic and reports no protocol.
+
+>>>>>>> 66c801828c102aafb6143e13437c0a99b8309453
 - Code of conduct and changelog.
 - README and CONTRIBUTING: removed dead community links.
 - `feat(scan)`: composite GitHub Action in `action/`. It downloads the named
