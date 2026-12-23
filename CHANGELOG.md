@@ -19,6 +19,9 @@ All notable changes to this repository. Versions follow [Semantic Versioning](ht
   indicator (0 when it lists none); errors still exit 1 and usage errors 2.
   Without the flag the exit status is unchanged. `--help` (or `-h`) alone now
   prints the usage, the flags and the exit statuses on stdout and exits 0.
+- `test(scan-core)`: add `test_multiple_conflicting_envmeta_sections` covering
+  conflicting `contractenvmetav0` sections in either order and with a third
+  repeated section; the claim stays deterministic and reports no protocol.
 - `fix(scan-core)`: merge multiple `contractspecv0` custom sections in module
   order instead of cancelling on more than one, with the shared byte, section,
   entry, and string caps still applied across the combined sections.
