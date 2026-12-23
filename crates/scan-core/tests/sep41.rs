@@ -7,6 +7,12 @@ mod common;
 use common::module;
 use scan_core::{KnownBadHashes, ScanReport, scan};
 
+fn not_checked_without_env_meta() -> Vec<&'static str> {
+    let mut expected = scan_core::report::NOT_CHECKED.to_vec();
+    expected.push("NC-ENVMETA-ABSENT");
+    expected
+}
+
 const SPEC: &str = "contractspecv0";
 
 fn u32_bytes(n: u32, out: &mut Vec<u8>) {
@@ -433,9 +439,8 @@ fn a_malformed_spec_is_no_claim_rather_than_an_empty_one() {
 }
 
 #[test]
-fn two_spec_sections_cancel_out_as_env_meta_does() {
-    // Two sections can assert different signatures; picking one would be a
-    // guess.
+fn multiple_spec_sections_merge_in_module_order() {
+    // Sections describe one function list in module order; both are read.
     let mut address = Vec::new();
     plain(19, &mut address);
     let mut i128 = Vec::new();
@@ -444,7 +449,22 @@ fn two_spec_sections_cancel_out_as_env_meta_does() {
     let m = module(&[], &[], &[(SPEC, &conforming_token()), (SPEC, &deviating)]);
     let parsed = scan_core::parse::parse(&m).unwrap();
     assert_eq!(parsed.spec_bodies.len(), 2);
-    assert!(scan_core::spec::signatures(&parsed.spec_bodies).is_none());
+    let signatures = scan_core::spec::signatures(&parsed.spec_bodies).unwrap();
+    assert_eq!(signatures.len(), 11);
+    assert_eq!(signatures[10].name, "transfer");
+    assert_eq!(
+        signatures[10].inputs,
+        [
+            "Address".to_owned(),
+            "Address".to_owned(),
+            "I128".to_owned()
+        ]
+    );
+    assert_eq!(
+        scan_core::spec::signatures(&parsed.spec_bodies).unwrap(),
+        signatures,
+        "merge must be deterministic"
+    );
 }
 
 #[test]
@@ -765,7 +785,7 @@ fn test_sep41_spec_claims_missing_wasm_export() {
     assert_eq!(i.facts["spec_only_function_count"], "1");
     assert_eq!(i.facts["spec_only_names_hex"], "7472616e73666572");
     assert_eq!(i.facts["wasm_only_function_count"], "0");
-    assert_eq!(r.not_checked, scan_core::report::NOT_CHECKED);
+    assert_eq!(r.not_checked, not_checked_without_env_meta());
 }
 
 #[test]
@@ -786,7 +806,7 @@ fn test_sep41_non_token_no_false_positive() {
                 .iter()
                 .any(|i| i.code == "S-SEP41-ADMIN-EXPORTS" || i.code == "S-SPEC-EXPORT-MISMATCH")
         );
-        assert_eq!(r.not_checked, scan_core::report::NOT_CHECKED);
+        assert_eq!(r.not_checked, not_checked_without_env_meta());
     }
 }
 
@@ -831,7 +851,7 @@ fn test_sep41_admin_export_surface() {
             deviation(&r).is_none(),
             "admin functions are optional, not interface deviations"
         );
-        assert_eq!(r.not_checked, scan_core::report::NOT_CHECKED);
+        assert_eq!(r.not_checked, not_checked_without_env_meta());
     }
     // A claimed admin method that is absent from bytecode is not a capability.
     let mut spec = token.clone();
