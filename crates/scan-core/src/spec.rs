@@ -177,8 +177,8 @@ impl Reader<'_> {
     }
 
     /// A bounded XDR `string<max>`, padded to 4 bytes. Over-long or truncated
-    /// is a malformed claim.
-    fn string(&mut self, max: usize) -> Option<String> {
+    /// is a malformed claim. Raw, before sanitization.
+    fn raw_string(&mut self, max: usize) -> Option<String> {
         self.strings += 1;
         if self.strings > MAX_SPEC_STRINGS {
             return None;
@@ -197,12 +197,19 @@ impl Reader<'_> {
         String::from_utf8(bytes).ok()
     }
 
+    /// A bounded XDR string with control and bidi characters removed. Doc,
+    /// field and case text is untrusted and must never reach a user raw
+    /// (AGENTS.md §5).
+    fn string(&mut self, max: usize) -> Option<String> {
+        self.raw_string(max).map(|s| sanitize(&s))
+    }
+
     /// A claimed name. These reach indicator facts, so anything outside an
     /// ASCII identifier makes the claim unreadable rather than carrying
     /// control, bidi or non-ASCII characters towards a user (AGENTS.md §5).
     /// Real Soroban function and type names are Rust identifiers.
     fn ident(&mut self, max: usize) -> Option<String> {
-        let s = self.string(max)?;
+        let s = self.raw_string(max)?;
         if s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
             return None;
         }
@@ -365,6 +372,30 @@ impl Reader<'_> {
             _ => None,
         }
     }
+}
+
+/// Strips characters that must never reach a user from untrusted spec text:
+/// C0/C1 controls and the bidirectional, zero-width and invisible formatting
+/// characters that can reorder or hide displayed text (AGENTS.md §5).
+pub fn sanitize(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() && !is_bidi_or_invisible(*c))
+        .collect()
+}
+
+/// Directional embeddings, overrides and isolates, zero-width joiners, the
+/// word joiner, invisible operators, line/paragraph separators and the byte
+/// order mark.
+fn is_bidi_or_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
 
 /// Whether the module declares enough SEP-41 interface names to be treated
