@@ -21,6 +21,29 @@ pub const NOT_CHECKED: &[&str] = &[
     "NC-UPGRADE-AUTHORITY",
 ];
 
+/// Whether `c` is a C0/C1 control character or a bidi/invisible formatting
+/// mark that must never reach CLI, JSON, or SARIF output (AGENTS.md §5).
+fn is_hidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+        )
+}
+
+/// Strips control characters and bidi/invisible formatting marks in place.
+/// Every untrusted string from a module's custom sections passes through this
+/// before it can be emitted.
+pub fn sanitize_untrusted(s: &mut String) {
+    if s.chars().any(is_hidden_char) {
+        s.retain(|c| !is_hidden_char(c));
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Indicator {
     pub code: &'static str,
@@ -149,7 +172,7 @@ pub fn scan_with_limits(
     if !env_meta_present {
         not_checked.push("NC-ENVMETA-ABSENT");
     }
-    let indicators = detect(
+    let mut indicators = detect(
         &module,
         known_bad.contains(&wasm_sha256),
         claim,
@@ -157,6 +180,13 @@ pub fn scan_with_limits(
         token_like,
         functions.as_deref(),
     );
+    // Defense in depth: no untrusted spec text may reach output unsanitized,
+    // even if a detector constructs a fact from it later.
+    for indicator in &mut indicators {
+        for value in indicator.facts.values_mut() {
+            sanitize_untrusted(value);
+        }
+    }
     Ok(ScanReport {
         claimed_meta: ClaimedMeta {
             spec_present,

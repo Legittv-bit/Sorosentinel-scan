@@ -803,7 +803,18 @@ fn test_not_checked_always_non_empty() {
             "{label}: missing source-code disclosure: {:?}",
             report.not_checked
         );
-        assert_eq!(report.not_checked, NOT_CHECKED.to_vec(), "{label}");
+        let parsed = parse(&bytes).unwrap();
+        let expected = expected_not_checked(
+            !parsed
+                .custom_sections
+                .iter()
+                .any(|s| *s == "contractspecv0"),
+            !parsed
+                .custom_sections
+                .iter()
+                .any(|s| *s == "contractenvmetav0"),
+        );
+        assert_eq!(report.not_checked, expected, "{label}");
 
         let json = serde_json::to_value(&report).unwrap();
         let disclosed = json["not_checked"]
@@ -3333,7 +3344,7 @@ fn test_hidden_wasm_exports_absent_from_spec() {
     assert_eq!(i.facts["wasm_only_names_hex"], "5f70726976617465,6d696e74");
     assert_eq!(i.facts["spec_only_function_count"], "0");
     assert_eq!(scan(&bytes, &known).unwrap(), r);
-    assert_eq!(r.not_checked, NOT_CHECKED);
+    assert_eq!(r.not_checked, expected_not_checked(false, true));
     for customs in [
         vec![],
         vec![("contractspecv0", &b""[..])],
@@ -3394,4 +3405,94 @@ fn export_mismatch_names_are_bounded_encoded_and_order_independent() {
         assert!(!value.contains('<'));
     }
     assert_eq!(i.facts["wasm_only_names_hex"].split(',').count(), 3);
+}
+
+#[test]
+fn test_spec_strings_sanitized() {
+    const DOC_CONTROL: &str = "\x1b[31m\r\u{0000}\u{202e}";
+    const NAME_CONTROL: &str = "\x1b\r\u{0000}\u{202e}";
+
+    // A function with hostile docs and a UDT type name carrying controls/bidi.
+    let mut spec = Vec::new();
+    spec.extend(0u32.to_be_bytes()); // SC_SPEC_ENTRY_FUNCTION_V0
+    xdr_string(&format!("doc {DOC_CONTROL} text"), &mut spec);
+    xdr_string("transfer", &mut spec);
+    spec.extend(1u32.to_be_bytes()); // one input
+    xdr_string(&format!("param doc {DOC_CONTROL}"), &mut spec);
+    xdr_string(&format!("arg{NAME_CONTROL}name"), &mut spec);
+    spec.extend(2000u32.to_be_bytes()); // SCSpecTypeUdt
+    xdr_string(&format!("Bad{NAME_CONTROL}Type"), &mut spec);
+    spec.extend(0u32.to_be_bytes()); // no outputs
+
+    // `balance` and a symbol name that sanitizes to `symbol` reach the
+    // token-likeness floor, so S-SEP41-DEVIATION renders spec-derived facts.
+    for (doc, name) in [
+        (format!("balance doc {DOC_CONTROL}"), "balance".to_owned()),
+        (
+            format!("symbol doc {DOC_CONTROL}"),
+            format!("sym{NAME_CONTROL}bol"),
+        ),
+    ] {
+        spec.extend(0u32.to_be_bytes());
+        xdr_string(&doc, &mut spec);
+        xdr_string(&name, &mut spec);
+        spec.extend(0u32.to_be_bytes()); // no inputs
+        spec.extend(0u32.to_be_bytes()); // no outputs
+    }
+
+    let bytes = module(&[], &[], &[("contractspecv0", spec.as_slice())]);
+    let parsed = parse(&bytes).unwrap();
+    let signatures = scan_core::spec::signatures(&parsed.spec_bodies).unwrap();
+    assert!(
+        signatures.iter().any(|f| f.name == "symbol"),
+        "symbol name must be stripped to an identifier: {signatures:?}"
+    );
+    assert!(
+        signatures
+            .iter()
+            .any(|f| f.inputs.iter().any(|t| t == "Udt:BadType")),
+        "UDT name must be stripped: {signatures:?}"
+    );
+
+    let report = scan(&bytes, &KnownBadHashes::default()).unwrap();
+    assert_eq!(report.not_checked, expected_not_checked(false, true));
+    let deviation = report
+        .indicators
+        .iter()
+        .find(|i| i.code == "S-SEP41-DEVIATION")
+        .expect("sanitized spec must still produce the deviation");
+    let observed = &deviation.facts["deviating_functions"];
+    assert!(observed.contains("Udt:BadType"), "{observed}");
+
+    fn unsafe_char(c: char) -> bool {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{206F}'
+                    | '\u{FEFF}'
+            )
+    }
+    for indicator in &report.indicators {
+        for value in indicator.facts.values() {
+            assert!(
+                !value.chars().any(unsafe_char),
+                "unsanitized fact in {}: {value:?}",
+                indicator.code
+            );
+        }
+    }
+
+    let json = serde_json::to_string(&report).unwrap();
+    assert!(!json.chars().any(unsafe_char), "{json}");
+    for escaped in ["\\u001b", "\\r", "\\u0000", "\\u202e"] {
+        assert!(!json.contains(escaped), "{escaped} leaked into {json}");
+    }
+    let sarif = serde_json::to_string(&scan_core::to_sarif(&report)).unwrap();
+    assert!(!sarif.chars().any(unsafe_char), "{sarif}");
+    for escaped in ["\\u001b", "\\r", "\\u0000", "\\u202e"] {
+        assert!(!sarif.contains(escaped), "{escaped} leaked into {sarif}");
+    }
 }
